@@ -1,18 +1,77 @@
-# scRNA-seq loading and quality control
+# scRNA-seq analysis of fresh human tumors
 
-`RNAseq.ipynb` implements the first two project stages for GSM4186972,
-GSM4186973, and GSM4186974: reproducible loading of raw 10x matrices and
-per-sample quality control. The six GEO source files are kept in `data/raw/`.
-If they are not present locally, the notebook downloads them from this
-repository and verifies their SHA-256 checksums.
+## 1. Данные и цель проекта
 
-Run the notebook from the repository root. It creates one AnnData object with
-sample and sequencing-channel batch fields, unique gene names, and sample-
-prefixed cell barcodes. The QC section plots barcode-rank curves and
-per-sample distributions of UMIs, genes, and mitochondrial fraction, reports
-barcodes removed at each step, and saves the filtered raw-count object to
-`results/adata_qc.h5ad`.
+Проект анализирует три образца свежих тканей метастатического рака молочной железы из серии **GEO GSE149689**: GSM4186972 (HTAPP-735-SMP-3841, fresh, channel 2), GSM4186973 (HTAPP-285-SMP-751, fresh, channel 1) и GSM4186974 (HTAPP-963-SMP-4741, fresh, channel 1). Для каждого образца используются сырые матрицы 10x Genomics и сопутствующие метаданные.
 
-The empty-droplet cutoff is an explicit 500-UMI heuristic, not EmptyDrops.
-Review the per-sample plots and adjust the thresholds in the notebook if the
-distributions indicate a different cutoff.
+Исходная публикация: Michal Slyper et al., “A single-cell and single-nucleus RNA-Seq toolbox for fresh and frozen human tumors”, *Nature Medicine* (2020), DOI: **10.1038/s41591-020-0844-1**. Статья доступна на: https://doi.org/10.1038/s41591-020-0844-1
+
+### Раздел 2. Обоснование выбора набора данных
+
+GSE149689 подходит для учебного полного scRNA-seq-конвейера по нескольким причинам: датасет содержит сырые счётные матрицы нескольких биологических образцов, присутствует межсерийный/межпациентский batch-эффект, а публикация даёт проверяемую связь с каноническими маркерами клеточных популяций. Использование одного и того же типа ткани также позволяет отличать техническую вариативность от биологической гетерогенности опухоли. Набор достаточно небольшой для локальной обработки в обычном окружении, но содержит всех основных типов клеток, необходимых для демонстрации QC, нормализации, PCA, batch correction, Leiden-кластеризации и аннотации.
+
+## 2. Pipeline и основные результаты
+
+1. Загрузка сырых 10x HDF5-матриц и объединение образцов в один объект AnnData.
+2. Удаление пустых баркодов и QC по числу UMI, числу генов и доле митохондриальных UMI с Scrublet для оценки двойтов.
+3. Нормализация до 100 000 UMI на клетку, логарифмирование и выбор HVG по batch.
+4. Масштабирование, PCA и построение kNN-графа до и после коррекции Harmonypy.
+5. Leiden-кластеризация и ручная аннотация с каноническими маркерами. Опухолевые кластеры дополнительно субкластеризованы.
+6. Сравнение состава популяций между образцами.
+
+Основные выводы: Harmony заметно уменьшает разделение по образцам, сохраняя биологические компартменты; итоговый аннотированный UMAP разделяет опухолевые/эпителиальные клетки, T-клетки, макрофаги, фибробласты, эндотелиальные клетки и B-клетки. Итоговый аннотированный график сохранён в `figures/umap_annotated.png`.
+
+Готовые иллюстрации:
+
+- [`figures/umap_batch_before_correction.png`](figures/umap_batch_before_correction.png) — UMAP до Harmony;
+- [`figures/umap_batch_after_correction.png`](figures/umap_batch_after_correction.png) — UMAP после Harmony;
+- [`figures/umap_annotated.png`](figures/umap_annotated.png) — итоговая аннотация типов клеток;
+- [`figures/marker_dotplot.png`](figures/marker_dotplot.png) — точечная диаграмма маркерных генов;
+- [`figures/cell_type_composition.png`](figures/cell_type_composition.png) — доля популяций по образцам.
+
+## 3. Воспроизведение
+
+### Получение данных
+
+Репозиторий намеренно не содержит сырых и промежуточных файлов большого объёма. Скачайте исходные файлы GEO из терминала:
+
+```bash
+python scripts/download_data.py
+```
+
+Скрипт загружает три HDF5-матрицы и соответствующие таблицы метаданных из FTP NCBI GEO в `data/raw/`. Прямой адрес набора: https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE149689
+
+### Настройка среды
+
+Требуется Python 3.11–3.12. Из корня репозитория:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install jupyter
+```
+
+Затем запустите Jupyter из корня репозитория:
+
+```bash
+jupyter notebook
+```
+
+### Порядок запуска
+
+1. `RNAseq.ipynb` — загрузка образцов, объединение AnnData и QC; сохраняет `results/adata_qc.h5ad`.
+2. `RNAseq_2.ipynb` — нормализация, HVG/PCA/Harmony, Leiden, аннотация и экспорт графиков в `figures/`.
+
+Запускайте все блокноты сверху вниз с ядром созданной виртуальной среды.
+
+## Структура репозитория
+
+- `RNAseq.ipynb` — загрузка данных и QC;
+- `RNAseq_2.ipynb` — интеграция batch, кластеризация и аннотация;
+- `scripts/download_data.py` — воспроизводимая загрузка данных из GEO;
+- `requirements.txt` — версии основных пакетов;
+- `figures/` — итоговые иллюстрации;
+- `data/raw/` — создаётся локально и не хранится в Git;
+- `results/` — создаётся локально и не хранится в Git.
